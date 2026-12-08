@@ -16,10 +16,9 @@ repos:
     rev: v0.16.8
     hooks:
       - id: ruff-check
-        types_or: [python, pyi]
-        files: '^(src|tests|scripts)/'
+        types_or: [python, pyi, jupyter, pyproject]
       - id: ruff-format
-        types_or: [python, pyi]
+        types_or: [python, pyi, jupyter]
         args: [--check]
         files: '^(src|tests|scripts)/'
   - repo: https://github.com/commit-check/commit-check

@@ -80,8 +80,9 @@ The sibling repositories and these exact commits must be available on GitHub
 under the selected owner. The supplied workflow expects public sibling
 repositories; the default `GITHUB_TOKEN` cannot read unrelated private ones.
 
-Package validation checks Ruff lint and formatting. Dispatch `quality.yml`
-for a separate lint check.
+Package CI runs the Ruff hooks on tracked files, including Python scripts
+with a shebang and no filename extension. Dispatch `quality.yml` to run the
+same hooks separately.
 
 After package validation, `ci.yml` passes its distribution artifact to
 `compatibility.yml`. The minimum and latest supported SDKs each install and

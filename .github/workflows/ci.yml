@@ -48,7 +48,9 @@ jobs:
           enable-cache: false
       - name: Run the local validation command
         working-directory: toolframe-demo-entry-register
-        run: python scripts/ci.py --output-dir "$RUNNER_TEMP/entry-register-dist"
+        run: |
+          uvx prek==0.5.5 run ruff-check ruff-format --all-files --show-diff-on-failure
+          TOOLFRAME_CI_RUFF_CHECKED=1 python scripts/ci.py --output-dir "$RUNNER_TEMP/entry-register-dist"
       - name: Keep the validated distributions
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
