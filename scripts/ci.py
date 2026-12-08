@@ -88,6 +88,7 @@ def validate(source: Path, siblings: Path, work: Path, output: Path) -> None:
     call("uv", "sync", "--locked", "--dev", "--extra", "ui")
     test_python = work / "test-env/bin/python"
     call(test_python, "-m", "ruff", "check", ".")
+    call(test_python, "-m", "ruff", "format", "--check", "src", "tests", "scripts")
     call(test_python, "-m", "pytest", "-q")
 
     wheels = work / "dependency-wheels"
