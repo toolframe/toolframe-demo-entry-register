@@ -60,7 +60,7 @@ uv run --isolated --no-project --python 3.14.7 python scripts/check_release.py r
 ```
 
 Run `actionlint` (locally verified with 1.7.12) from this repository to validate
-both workflows and their inline shell commands. There are no standalone shell
+the workflows and their inline shell commands. There are no standalone shell
 scripts. `python scripts/ci.py --help` describes the script options.
 
 ## GitHub Actions
@@ -79,6 +79,16 @@ No dependency checkout follows a fork contributor's owner or a moving branch.
 The sibling repositories and these exact commits must be available on GitHub
 under the selected owner. The supplied workflow expects public sibling
 repositories; the default `GITHUB_TOKEN` cannot read unrelated private ones.
+
+Package CI runs the Ruff hooks on tracked files, including Python scripts
+with a shebang and no filename extension. Dispatch `quality.yml` to run the
+same hooks separately.
+
+After package validation, `ci.yml` passes its distribution artifact to
+`compatibility.yml`. The minimum and latest supported SDKs each install and
+test that wheel. Publishing waits for both SDK checks and uploads the same
+distributions. A weekly run builds a wheel and checks the latest compatible
+SDK. A manual compatibility run builds one wheel for both SDK versions.
 
 `publish.yml` publishes to PyPI on manual dispatch only. Run it
 against a tag exactly matching `v<project.version>`; the current version requires
