@@ -1,4 +1,4 @@
-"""Run CI in temporary copies, keeping local sibling checkouts read-only."""
+"""Test the source and installed candidate with the same published dependencies."""
 
 from __future__ import annotations
 
@@ -8,15 +8,8 @@ import shlex
 import shutil
 import subprocess
 import sys
-import tarfile
 import tempfile
-import tomllib
 from pathlib import Path
-
-DEPENDENCIES = {
-    "toolframe-sdk": "539ced4dbdf9e303ec0f0205a35d65287a480b2a",
-    "toolframe-sql-sqlite": "d4f3fcf9d8145fd0dab3d57aad8a452fb5aa527b",
-}
 
 
 def run(*args: str | Path, cwd: Path, env: dict[str, str]) -> None:
@@ -48,28 +41,9 @@ def snapshot(source: Path, destination: Path) -> None:
             shutil.copy2(original, target)
 
 
-def export_dependency(
-    source: Path, destination: Path, revision: str, work: Path
-) -> None:
-    archive = work / f"{destination.name}.tar"
-    with archive.open("wb") as stream:
-        subprocess.run(
-            ["git", "-C", str(source), "archive", "--format=tar", revision],
-            stdout=stream,
-            check=True,
-        )
-    destination.mkdir()
-    with tarfile.open(archive) as bundle:
-        bundle.extractall(destination, filter="data")
-    archive.unlink()
-    print(f"Pinned dependency: {destination.name}@{revision}", flush=True)
-
-
-def validate(source: Path, siblings: Path, work: Path, output: Path) -> None:
+def validate(source: Path, work: Path, output: Path) -> None:
     project = work / source.name
     snapshot(source, project)
-    for name, revision in DEPENDENCIES.items():
-        export_dependency(siblings / name, work / name, revision, work)
 
     env = os.environ.copy()
     for name in ("VIRTUAL_ENV", "PYTHONPATH", "PYTHONHOME"):
@@ -85,22 +59,43 @@ def validate(source: Path, siblings: Path, work: Path, output: Path) -> None:
     def call(*args: str | Path, cwd: Path = project) -> None:
         run(*args, cwd=cwd, env=env)
 
-    call("uv", "sync", "--locked", "--dev", "--extra", "ui")
-    test_python = work / "test-env/bin/python"
-    if os.environ.get("TOOLFRAME_CI_RUFF_CHECKED") != "1":
-        call(test_python, "-m", "ruff", "check", ".")
-        call(test_python, "-m", "ruff", "format", "--check", "src", "tests", "scripts")
-    call(test_python, "-m", "pytest", "-q")
-
-    wheels = work / "dependency-wheels"
-    for name in DEPENDENCIES:
-        call("uv", "build", "--no-sources", "--wheel", work / name, "--out-dir", wheels)
     dist = work / "dist"
     call("uv", "build", "--no-sources", "--out-dir", dist)
     (wheel,) = dist.glob("*.whl")
     (sdist,) = dist.glob("*.tar.gz")
-    (sdk_wheel,) = wheels.glob("toolframe_sdk-*.whl")
-    (storage_wheel,) = wheels.glob("toolframe_sql_sqlite-*.whl")
+    selection = Path(
+        os.environ.get("TOOLFRAME_CI_SELECTION", work / "selection")
+    ).resolve()
+    constraints = work / "wheel-constraints.txt"
+    call(
+        sys.executable,
+        project / "scripts/ci_dependencies.py",
+        "select",
+        wheel,
+        selection,
+        "--install-constraints",
+        constraints,
+    )
+    call("uv", "venv", work / "test-env")
+    test_python = work / "test-env/bin/python"
+    call(
+        "uv",
+        "pip",
+        "install",
+        "--no-sources",
+        "--python",
+        test_python,
+        "--constraint",
+        constraints,
+        "--group",
+        "dev",
+        "--editable",
+        f"{project}[ui]",
+    )
+    if os.environ.get("TOOLFRAME_CI_RUFF_CHECKED") != "1":
+        call(test_python, "-m", "ruff", "check", ".")
+        call(test_python, "-m", "ruff", "format", "--check", "src", "tests", "scripts")
+    call(test_python, "-m", "pytest", "-q")
 
     call("uv", "venv", work / "metadata-env")
     metadata_python = work / "metadata-env/bin/python"
@@ -111,15 +106,15 @@ def validate(source: Path, siblings: Path, work: Path, output: Path) -> None:
     wheel_python = work / "wheel-env/bin/python"
     wheel_run = work / "wheel-run"
     wheel_run.mkdir()
-    # Explicit wheel inputs ensure the pinned SDK is used, with its real dependencies.
     call(
         "uv",
         "pip",
         "install",
         "--python",
         wheel_python,
+        "--constraint",
+        constraints,
         wheel,
-        sdk_wheel,
         cwd=wheel_run,
     )
     call("uv", "pip", "check", "--python", wheel_python, cwd=wheel_run)
@@ -133,23 +128,18 @@ def validate(source: Path, siblings: Path, work: Path, output: Path) -> None:
     )
 
     # Exercise the installed wheel's page and storage integration as well as source tests.
-    lock = tomllib.loads((project / "uv.lock").read_text(encoding="utf-8"))
-    test_tools = [
-        f"{package['name']}=={package['version']}"
-        for package in lock["package"]
-        if package["name"] in {"pytest", "pytest-asyncio"}
-    ]
     call(
         "uv",
         "pip",
         "install",
         "--python",
         wheel_python,
+        "--constraint",
+        constraints,
+        "--group",
+        "dev",
+        "--no-sources",
         f"{wheel}[ui]",
-        sdk_wheel,
-        storage_wheel,
-        *test_tools,
-        cwd=wheel_run,
     )
     call("uv", "pip", "check", "--python", wheel_python, cwd=wheel_run)
     installed_tests = work / "installed-tests"
@@ -181,11 +171,6 @@ def main() -> None:
         "--output-dir", required=True, type=Path, help="New or empty artifact directory"
     )
     parser.add_argument(
-        "--siblings",
-        type=Path,
-        help="Parent directory containing sibling Git repositories",
-    )
-    parser.add_argument(
         "--keep-workdir",
         action="store_true",
         help="Keep temporary environments for inspection",
@@ -202,7 +187,7 @@ def main() -> None:
     work = Path(tempfile.mkdtemp(prefix="entry-register-ci-"))
     print(f"Isolated workspace: {work}", flush=True)
     try:
-        validate(source, (args.siblings or source.parent).resolve(), work, output)
+        validate(source, work, output)
     finally:
         if args.keep_workdir:
             print(f"Kept isolated workspace: {work}", flush=True)
