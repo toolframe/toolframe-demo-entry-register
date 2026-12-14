@@ -13,6 +13,8 @@
 Try a complete Toolframe app with editable entries, totals and a read-only MCP tool.
 This example shows a business plugin owning its data, permissions, page and documentation.
 
+[Toolframe Docs](https://toolframe.github.io/toolframe-docs/) · [Try Entry Register](https://toolframe.github.io/toolframe-docs/plugins/entry-register/)
+
 ## Quick start
 
 With [uv](https://docs.astral.sh/uv/getting-started/installation/) installed:
